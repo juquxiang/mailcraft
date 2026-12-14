@@ -36,6 +36,8 @@
 //! What comes back is as hostile as the message was. Whether it is a picture at all is for
 //! whoever decodes it to find out.
 
+mod local_dns;
+
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -132,14 +134,14 @@ fn status_text(status: u16) -> String {
 /// It blocks, for [`PATIENCE`] at most, so a host calls it on a background thread. The bytes are
 /// whatever the server sent, [`MAX_BYTES`] of them at most: hostile, and not necessarily a picture.
 pub fn fetch(url: &str) -> Result<Vec<u8>, PictureError> {
-    fetch_with(url, &Reach::web(), &Limits::default())
+    fetch_with(url, &Reach::pictures(), &Limits::default())
 }
 
 /// [`fetch`] that stops when `cancel` is signalled, from any thread: no connection is begun, no
 /// redirect followed, no retry made after it, and a read or write waiting ends within a moment
 /// ([`PictureError::Cancelled`]). What had arrived is dropped.
 pub fn fetch_cancellable(url: &str, cancel: &Cancel) -> Result<Vec<u8>, PictureError> {
-    fetch_with_cancel(url, &Reach::web(), &Limits::default(), cancel)
+    fetch_with_cancel(url, &Reach::pictures(), &Limits::default(), cancel)
 }
 
 /// [`fetch_cancellable`] for a picture a person chose to take (one pasted from the clipboard):
@@ -205,8 +207,8 @@ pub(crate) type Dial = Arc<dyn Fn(SocketAddr, Duration) -> std::io::Result<TcpSt
 
 /// Where names lead, and where connections may go.
 ///
-/// There is one of these outside the tests, [`Reach::web`]: the system's names, and the public
-/// internet only. The tests have no internet and must not use it, so they alone can name
+/// Both [`Reach::web`] and [`Reach::pictures`] allow the public internet only.
+/// The tests have no internet and must not use it, so they alone can name
 /// addresses of this machine that stand in for it (`stand_ins` does not exist in any other
 /// build, and nothing at run time, no setting and no variable, can add to it), and they alone
 /// can say how an address answers (`dial`: one that never does, without a network that has one).
@@ -220,6 +222,13 @@ pub(crate) struct Reach<'a> {
 }
 
 impl Reach<'static> {
+    // Keep the optional local resolver out of sign-in, calendars, pasted pictures and unsubscribe.
+    fn pictures() -> Reach<'static> {
+        let mut reach = Self::web();
+        reach.lookup = &local_dns::lookup;
+        reach
+    }
+
     pub(crate) fn web() -> Reach<'static> {
         Reach {
             lookup: &system_lookup,
@@ -255,6 +264,10 @@ pub fn is_public(ip: IpAddr) -> bool {
     }
 }
 
+fn benchmark(ip: Ipv4Addr) -> bool {
+    matches!(ip.octets(), [198, 18 | 19, _, _])
+}
+
 fn is_public_v4(ip: Ipv4Addr) -> bool {
     let [a, b, c, _] = ip.octets();
     let set_aside = a == 0 // "this network"; 0.0.0.0 is this machine on some systems
@@ -266,7 +279,7 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
         || (a == 192 && b == 0 && (c == 0 || c == 2)) // protocol assignments; documentation
         || (a == 192 && b == 88 && c == 99) // relays to IPv6
         || (a == 192 && b == 168) // private
-        || (a == 198 && (18..20).contains(&b)) // benchmarks
+        || benchmark(ip)
         || (a == 198 && b == 51 && c == 100) // documentation
         || (a == 203 && b == 0 && c == 113) // documentation
         || a >= 224; // multicast, reserved, broadcast
