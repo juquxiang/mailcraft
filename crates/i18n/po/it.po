@@ -3900,6 +3900,12 @@ msgstr "Controlla l’ortografia con un dizionario locale"
 msgid "Check the account's settings"
 msgstr "Controllare le impostazioni dell'account"
 
+#. why a mail server couldn't be used
+#: crates/net/src/proxy.rs
+#, fuzzy
+msgid "Check the proxy settings. Use an HTTP proxy without a user name or password."
+msgstr "Controlla le impostazioni del proxy. Usa un proxy HTTP senza nome utente né password."
+
 #. interface
 #: crates/ui-egui/src/agent_gate.rs crates/ui-egui/src/send_warnings.rs
 #, fuzzy
@@ -28387,6 +28393,12 @@ msgstr "impossibile leggere il file .pst: {why}"
 #, fuzzy
 msgid "the .pst file's reader stopped before it was done"
 msgstr "il lettore del file .pst si è fermato prima di aver finito"
+
+#. why a mail server couldn't be used
+#: crates/net/src/proxy.rs
+#, fuzzy
+msgid "the HTTP proxy couldn't open a connection to the server"
+msgstr "il proxy HTTP non è riuscito a connettersi al server"
 
 #. what a command says
 #: crates/engine/src/cmd/ews_mail.rs

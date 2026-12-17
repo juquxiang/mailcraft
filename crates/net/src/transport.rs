@@ -45,7 +45,7 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long saying goodbye may take: nobody waits for the answer.
 const FAREWELL_TIMEOUT: Duration = Duration::from_secs(5);
 /// Most addresses of one server that are tried.
-const MAX_ADDRESSES: usize = 8;
+pub(crate) const MAX_ADDRESSES: usize = 8;
 
 /// What a read or a write fails with once the flag its connection [watches](Stream::watch) is set.
 pub(crate) const STOPPED: &str = "Send/Receive was stopped";
@@ -332,9 +332,26 @@ pub(crate) fn upgrade<'a>(stream: Stream<'a>, host: &str) -> Result<Stream<'a>, 
 /// the public internet, and the very ones that were checked.
 fn dial(host: &str, port: u16, loopback_only: bool, reach: Reach, connect: Duration, io: Duration) -> Result<TcpStream, NetError> {
     let failed = |reason: Text| NetError::Connect { host: host.to_string(), reason };
-    let found: Vec<SocketAddr> = (host, port).to_socket_addrs().map_err(|_| failed(said!("the name couldn't be looked up")))?.collect();
-    let addresses = allowed(found, loopback_only, reach).map_err(failed)?;
-    let tcp = connect_first(&addresses, connect).map_err(failed)?;
+    let proxy = crate::proxy::route(host, port, false)?;
+    let tcp = if let Some(proxy) = &proxy
+        && reach == Reach::Any
+        && !loopback_only
+    {
+        // The proxy looks the server up. A machine with no direct route need not
+        // even be able to resolve the provider, including the DoH service itself.
+        proxy.named(host, port, connect).map_err(|_| crate::proxy::failed(host))?
+    } else {
+        let found: Vec<SocketAddr> = (host, port).to_socket_addrs().map_err(|_| failed(said!("the name couldn't be looked up")))?.collect();
+        let addresses = allowed(found, loopback_only || is_loopback(host), reach).map_err(failed)?;
+        if let Some(proxy) = proxy {
+            // Autoconfig needs the same public-address guarantee as pictures.
+            let start = Instant::now();
+            connect_resolved(&addresses, connect, |addr, wait| proxy.checked(*addr, wait), || start.elapsed())
+                .map_err(|_| crate::proxy::failed(host))?
+        } else {
+            connect_first(&addresses, connect).map_err(failed)?
+        }
+    };
     // No time at all would mean "wait for ever".
     let io = Some(io.max(Duration::from_millis(1)));
     // Without timeouts a silent server would hang the thread: no connection then.
@@ -355,7 +372,7 @@ fn allowed(found: Vec<SocketAddr>, loopback_only: bool, reach: Reach) -> Result<
 }
 
 /// Connect using the bounded fallback loop shared with the deterministic regressions.
-fn connect_first(addresses: &[SocketAddr], connect: Duration) -> Result<TcpStream, Text> {
+pub(crate) fn connect_first(addresses: &[SocketAddr], connect: Duration) -> Result<TcpStream, Text> {
     let started = Instant::now();
     connect_resolved(addresses, connect, TcpStream::connect_timeout, || started.elapsed())
 }

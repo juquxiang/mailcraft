@@ -587,6 +587,7 @@ fn addresses(host: &str, port: u16, reach: &Reach<'_>, deadline: Instant, cancel
 fn connect(
     addresses: &[SocketAddr],
     host: &str,
+    proxy: Option<crate::proxy::Proxy>,
     reach: &Reach<'_>,
     limits: &Limits,
     deadline: Instant,
@@ -612,15 +613,18 @@ fn connect(
             let (tx, patience) = (tx.clone(), left.min(limits.connect));
             #[cfg(test)]
             let stand_in = reach.dial.clone();
+            let proxy = proxy.clone();
             let attempt = move || {
-                // The system's way of connecting (or, in the tests, the way they say).
                 #[cfg(test)]
-                let made = match &stand_in {
-                    Some(stand_in) => stand_in(address, patience),
+                if let Some(dial) = stand_in {
+                    let _ = tx.send(dial(address, patience));
+                    return;
+                }
+                // Only a checked address can go in the tunnel, even on a redirect.
+                let made = match proxy {
+                    Some(proxy) => proxy.checked(address, patience),
                     None => TcpStream::connect_timeout(&address, patience),
                 };
-                #[cfg(not(test))]
-                let made = TcpStream::connect_timeout(&address, patience);
                 // Nobody may be listening any more: then what was opened is closed here.
                 let _ = tx.send(made);
             };
@@ -659,6 +663,9 @@ fn connect(
                 break;
             }
         }
+    }
+    if proxy.is_some() {
+        return Err(PictureError::Net(crate::proxy::failed(host)));
     }
     Err(unreachable_host(host, reason))
 }
@@ -890,7 +897,8 @@ pub(crate) fn ask_with(
         (port, _) => port,
     };
     let addresses = addresses(&url.host, port, reach, deadline, cancel)?;
-    let tcp = connect(&addresses, &url.host, reach, limits, deadline, cancel)?;
+    let proxy = crate::proxy::route(&url.host, port, !url.secure).map_err(PictureError::Net)?;
+    let tcp = connect(&addresses, &url.host, proxy, reach, limits, deadline, cancel)?;
     if cancel.is_cancelled() {
         return Err(PictureError::Cancelled);
     }
@@ -1029,6 +1037,10 @@ mod cancel_tests;
 #[cfg(test)]
 #[path = "secure_tests.rs"]
 mod secure_tests;
+
+#[cfg(test)]
+#[path = "picture_proxy_tests.rs"]
+mod proxy_tests;
 
 #[cfg(test)]
 mod tests {
