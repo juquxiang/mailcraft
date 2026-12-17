@@ -3911,6 +3911,12 @@ msgstr "Verifică ortografia cu un dicționar local"
 msgid "Check the account's settings"
 msgstr "Verificați setările contului"
 
+#. why a mail server couldn't be used
+#: crates/net/src/proxy.rs
+#, fuzzy
+msgid "Check the proxy settings. Use an HTTP proxy without a user name or password."
+msgstr "Verifică setările proxy. Folosește un proxy HTTP fără nume de utilizator sau parolă."
+
 #. interface
 #: crates/ui-egui/src/agent_gate.rs crates/ui-egui/src/send_warnings.rs
 #, fuzzy
@@ -28503,6 +28509,12 @@ msgstr "fișierul .pst nu a putut fi citit: {why}"
 #, fuzzy
 msgid "the .pst file's reader stopped before it was done"
 msgstr "cititorul fișierului .pst s-a oprit înainte de final"
+
+#. why a mail server couldn't be used
+#: crates/net/src/proxy.rs
+#, fuzzy
+msgid "the HTTP proxy couldn't open a connection to the server"
+msgstr "proxy-ul HTTP nu s-a putut conecta la server"
 
 #. what a command says
 #: crates/engine/src/cmd/ews_mail.rs

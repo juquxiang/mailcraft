@@ -3245,6 +3245,11 @@ msgstr ""
 msgid "Check the account's settings"
 msgstr ""
 
+#. why a mail server couldn't be used
+#: crates/net/src/proxy.rs
+msgid "Check the proxy settings. Use an HTTP proxy without a user name or password."
+msgstr ""
+
 #. interface
 #: crates/ui-egui/src/agent_gate.rs crates/ui-egui/src/send_warnings.rs
 msgid "Check the recipients before this message goes:"
@@ -23597,6 +23602,11 @@ msgstr ""
 #. what a command says
 #: crates/engine/src/import_pst.rs
 msgid "the .pst file's reader stopped before it was done"
+msgstr ""
+
+#. why a mail server couldn't be used
+#: crates/net/src/proxy.rs
+msgid "the HTTP proxy couldn't open a connection to the server"
 msgstr ""
 
 #. what a command says

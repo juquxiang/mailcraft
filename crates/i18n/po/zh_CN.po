@@ -3899,6 +3899,12 @@ msgstr "使用本地词典检查拼写"
 msgid "Check the account's settings"
 msgstr "检查账户设置"
 
+#. why a mail server couldn't be used
+#: crates/net/src/proxy.rs
+#, fuzzy
+msgid "Check the proxy settings. Use an HTTP proxy without a user name or password."
+msgstr "请检查代理设置。请使用无需用户名和密码的 HTTP 代理。"
+
 #. interface
 #: crates/ui-egui/src/agent_gate.rs crates/ui-egui/src/send_warnings.rs
 #, fuzzy
@@ -28375,6 +28381,12 @@ msgstr "无法读取 .pst 文件：{why}"
 #, fuzzy
 msgid "the .pst file's reader stopped before it was done"
 msgstr ".pst 文件尚未读取完毕，读取程序就已停止"
+
+#. why a mail server couldn't be used
+#: crates/net/src/proxy.rs
+#, fuzzy
+msgid "the HTTP proxy couldn't open a connection to the server"
+msgstr "HTTP 代理无法连接到服务器"
 
 #. what a command says
 #: crates/engine/src/cmd/ews_mail.rs
