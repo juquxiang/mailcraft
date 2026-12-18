@@ -241,3 +241,18 @@ fn unreadable_or_invalid_windows_settings_never_default_to_a_direct_connection()
         .with_system(|| windows::Manual::parse("localhost:7890", String::new()).map(Some));
     assert!(bad_env.route("mail.example", 993, false).is_err());
 }
+
+#[cfg(feature = "experimental-fake-ip")]
+#[test]
+fn both_fake_ip_routes_must_use_the_same_literal_loopback_endpoint() {
+    let local = Proxy::parse("127.0.0.1:7890").unwrap();
+    assert!(local.same_local_endpoint(&local));
+    let v6 = Proxy::parse("[::1]:7890").unwrap();
+    assert!(v6.same_local_endpoint(&v6));
+    assert!(!local.same_local_endpoint(&v6));
+    assert!(!local.same_local_endpoint(&Proxy::parse("127.0.0.1:7891").unwrap()));
+    for name in ["localhost:7890", "10.0.0.1:7890", "proxy.example:7890"] {
+        let other = Proxy::parse(name).unwrap();
+        assert!(!other.same_local_endpoint(&other));
+    }
+}

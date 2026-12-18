@@ -132,7 +132,10 @@ fn status_text(status: u16) -> String {
 /// It blocks, for [`PATIENCE`] at most, so a host calls it on a background thread. The bytes are
 /// whatever the server sent, [`MAX_BYTES`] of them at most: hostile, and not necessarily a picture.
 pub fn fetch(url: &str) -> Result<Vec<u8>, PictureError> {
-    fetch_with(url, &Reach::web(), &Limits::default())
+    let limits = Limits::default();
+    #[cfg(feature = "experimental-fake-ip")]
+    let limits = Limits { mail_picture: true, ..limits };
+    fetch_with(url, &Reach::web(), &limits)
 }
 
 /// [`fetch`] that stops when `cancel` is signalled, from any thread: no connection is begun, no
@@ -185,11 +188,24 @@ pub(crate) struct Limits {
     /// Only `https://` addresses, the first and every one a redirect leads to: a picture a person
     /// chose to take ([`fetch_secure_cancellable`]), whose address must not travel unencrypted.
     pub(crate) https_only: bool,
+    /// Only the desktop picture path opts into the experiment. Never subscriptions,
+    /// discovery, clipboard downloads or unsubscribe requests.
+    #[cfg(feature = "experimental-fake-ip")]
+    pub(crate) mail_picture: bool,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_bytes: MAX_BYTES, patience: PATIENCE, connect: CONNECT, head_start: HEAD_START, retry_wait: RETRY_WAIT, https_only: false }
+        Limits {
+            max_bytes: MAX_BYTES,
+            patience: PATIENCE,
+            connect: CONNECT,
+            head_start: HEAD_START,
+            retry_wait: RETRY_WAIT,
+            https_only: false,
+            #[cfg(feature = "experimental-fake-ip")]
+            mail_picture: false,
+        }
     }
 }
 
@@ -313,7 +329,16 @@ fn within<T: Send + 'static>(patience: Duration, cancel: &Cancel, work: impl FnO
 /// servers don't answer, so it is asked on a thread that can be left behind.
 fn system_lookup(host: &str, port: u16, patience: Duration, cancel: &Cancel) -> Vec<SocketAddr> {
     let host = host.to_string();
-    let look = move || (host.as_str(), port).to_socket_addrs().map(|found| found.take(MAX_LOOKED_UP).collect::<Vec<_>>()).unwrap_or_default();
+    let look = move || {
+        let Ok(mut found) = (host.as_str(), port).to_socket_addrs() else { return Vec::new() };
+        let addresses = found.by_ref().take(MAX_LOOKED_UP).collect();
+        // A truncated prefix cannot prove the entire answer was synthetic.
+        #[cfg(feature = "experimental-fake-ip")]
+        if found.next().is_some() {
+            return Vec::new();
+        }
+        addresses
+    };
     within(patience, cancel, look).unwrap_or_default()
 }
 
@@ -557,7 +582,8 @@ fn in_turns(found: Vec<SocketAddr>) -> Vec<SocketAddr> {
 }
 
 /// The addresses of `host` to connect to, every one of them checked.
-fn addresses(host: &str, port: u16, reach: &Reach<'_>, deadline: Instant, cancel: &Cancel) -> Result<Vec<SocketAddr>, PictureError> {
+fn addresses(url: &Url, port: u16, reach: &Reach<'_>, _limits: &Limits, deadline: Instant, cancel: &Cancel) -> Result<Vec<SocketAddr>, PictureError> {
+    let host = url.host.as_str();
     let name = host.trim_end_matches('.').to_ascii_lowercase();
     if name == "localhost" || name.ends_with(".localhost") {
         return Err(PictureError::NotPublic);
@@ -565,7 +591,16 @@ fn addresses(host: &str, port: u16, reach: &Reach<'_>, deadline: Instant, cancel
     let found = match host.parse::<IpAddr>() {
         // An address needs no looking up, and no resolver gets to read it its own way.
         Ok(ip) => vec![SocketAddr::new(ip, port)],
-        Err(_) => (reach.lookup)(host, port, deadline.saturating_duration_since(Instant::now()), cancel),
+        Err(_) => {
+            let found = (reach.lookup)(host, port, deadline.saturating_duration_since(Instant::now()), cancel);
+            #[cfg(feature = "experimental-fake-ip")]
+            let found = if _limits.mail_picture && fake_ip::synthetic(&found) {
+                fake_ip::resolve(url, port, deadline, cancel).unwrap_or(found)
+            } else {
+                found
+            };
+            found
+        }
     };
     if found.is_empty() {
         return Err(unreachable_host(host, "the name couldn't be looked up"));
@@ -862,6 +897,10 @@ pub(crate) struct Sent<'a> {
 
 const PICTURE: Sent<'static> = Sent { accept: ACCEPT, extra: "" };
 
+#[cfg(feature = "experimental-fake-ip")]
+#[path = "picture_fake_ip.rs"]
+mod fake_ip;
+
 /// One GET, on a connection of its own, to an address that was checked first; a POST of `form`
 /// (`application/x-www-form-urlencoded`) instead when there is one.
 fn ask(
@@ -896,7 +935,7 @@ pub(crate) fn ask_with(
         (0, false) => 80,
         (port, _) => port,
     };
-    let addresses = addresses(&url.host, port, reach, deadline, cancel)?;
+    let addresses = addresses(url, port, reach, limits, deadline, cancel)?;
     let proxy = crate::proxy::route(&url.host, port, !url.secure).map_err(PictureError::Net)?;
     let tcp = connect(&addresses, &url.host, proxy, reach, limits, deadline, cancel)?;
     if cancel.is_cancelled() {

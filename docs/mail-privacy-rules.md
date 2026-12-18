@@ -61,7 +61,34 @@ For account connections and the built-in DNS-over-HTTPS services, the proxy can 
 For pictures, calendar subscriptions, one-click unsubscribe and public provider configuration, MailCraft
 still checks the destination using the system resolver before CONNECT. The local resolver can therefore
 see those names. The proxy receives a checked public IP and port. A redirect starts the checks again.
-A Fake-IP answer in `198.18.0.0/15` still fails this check. No message host is sent to a new resolver.
+A Fake-IP answer in `198.18.0.0/15` still fails this check. By default, no picture host is sent to a new resolver.
+
+### Fake-IP picture experiment (fork only)
+
+The experimental build opts into sending picture hostnames to Cloudflare over HTTPS.
+These names can identify a sender or a recipient. Use synthetic mail for testing.
+The query contains the hostname and DNS record type, never the picture path, its
+query parameters, cookies or account credentials. There is no second resolver on failure.
+
+Build the desktop app with
+`cargo build --locked -p mailcraft --features mailcraft-net/experimental-fake-ip`.
+On Windows, enable the local HTTP system proxy before starting this build. No
+MailCraft DNS setting or environment variable is needed. The normal build leaves
+the experiment off. To exercise its tests, run
+`cargo test --locked -p mailcraft-net --features experimental-fake-ip --lib`.
+
+Only the desktop picture download path can retry a name whose entire system answer
+is in `198.18.0.0/15`. The picture and resolver must both use the same numeric
+loopback HTTP proxy. A bypass for either host cancels the retry. The app asks for
+A and AAAA through that proxy within the picture deadline. A successful empty
+answer for one family is allowed. An incomplete lookup, no usable records, or
+even one non-public result prevents the picture connection.
+
+The proxy receives a checked IP and port. TLS and HTTP still use the original
+picture name. A redirect starts over. The proxy must honour the requested IP.
+A proxy that changes the destination based on TLS SNI or HTTP Host cannot provide
+that guarantee. Calendar, clipboard, unsubscribe and provider lookup rules do not
+change. Existing picture permissions and caching still apply.
 
 ## Revision history
 

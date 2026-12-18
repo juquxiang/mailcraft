@@ -161,6 +161,13 @@ pub(crate) fn failed(host: &str) -> NetError {
 }
 
 impl Proxy {
+    /// Both requests must actually use the same numeric loopback proxy. A bypass
+    /// for either host must never turn a DNS query into a direct connection.
+    #[cfg(feature = "experimental-fake-ip")]
+    pub(crate) fn same_local_endpoint(&self, other: &Self) -> bool {
+        self.port == other.port && self.host == other.host && self.host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    }
+
     fn parse(text: &str) -> Result<Self, ()> {
         let authority = match text.split_once("://") {
             Some((scheme, rest)) if scheme.eq_ignore_ascii_case("http") => rest,
