@@ -42,6 +42,8 @@ quick-xml = { workspace = true }
 # the safe wrapper rustls already brings there. MIT.
 [target.'cfg(windows)'.dependencies]
 schannel = { workspace = true }
+# The desktop app already uses this safe registry reader. Only read Internet Settings.
+winreg = "0.56"
 
 # The roots Mozilla trusts for mail in NSS's own list (`libnssckbi.so`), where the system extracts
 # no bundle for mail (#30, `anchors_nss`): Debian, Ubuntu, Linux Mint, FreeBSD. The same PKCS#11

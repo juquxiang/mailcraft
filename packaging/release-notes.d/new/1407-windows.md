@@ -1,0 +1,1 @@
+- On Windows, the desktop app and CLI now use your manual system proxy settings automatically. Restart MailCraft after changing them ([#1407](https://github.com/UCSLabs/mailcraft/issues/1407)).

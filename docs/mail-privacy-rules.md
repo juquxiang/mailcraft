@@ -22,14 +22,36 @@ The detailed rules behind `AGENTS.md` › Mail is private and mail is hostile. R
 
 ## Using an HTTP proxy on the desktop and in the CLI
 
-To route mail and web connections through a trusted HTTP proxy, start MailCraft with
+On Windows, turn on **Use a proxy server** in Settings → Network & internet → Proxy
+before opening MailCraft. The desktop app and CLI read the manual proxy for the default
+connection on first use. Restart MailCraft after changing the proxy or its exceptions.
+
+To choose a trusted HTTP proxy explicitly on any desktop, start MailCraft with
 `ALL_PROXY=http://127.0.0.1:7890` (replace the address and port with the proxy's).
 The proxy must allow CONNECT to the ports in use, including mail ports.
-Restart MailCraft after changing the settings.
 
 - `HTTPS_PROXY` takes precedence for HTTPS, IMAP and SMTP, including STARTTLS. `HTTP_PROXY` takes precedence for plain HTTP pictures. Both fall back to `ALL_PROXY`. Lowercase spellings take precedence over uppercase.
 - `NO_PROXY` lists exceptions separated by commas. A domain includes its subdomains. An optional port limits the exception, as in `mail.example:993`. IP addresses and CIDR ranges match literal addresses only. Use brackets for IPv6 with a port. A lone `*` bypasses the proxy for all hosts. Loopback hosts always go directly where allowed.
-- With no applicable setting, connections are direct. If a selected proxy cannot be used, the connection fails. There is no retry outside the proxy. Proxy sign-in, SOCKS and automatic system proxy detection are not supported here.
+- With no applicable setting, connections are direct. If a selected proxy cannot be used, the connection fails. There is no retry outside the proxy. Proxy sign-in and SOCKS are not supported here.
+
+### Windows settings
+
+For each protocol without an environment proxy, MailCraft uses the Windows setting.
+It reads Internet Settings for the current user, or the machine when group policy
+sets `ProxySettingsPerUser` to zero. When `ProxyEnable` is off, an old server address is ignored.
+A single address in `ProxyServer` covers all connections. With separate entries, `https=`
+covers HTTPS and mail and `http=` covers plain HTTP pictures. An unassigned protocol normally
+goes directly. An unsupported SOCKS fallback or malformed configuration produces a proxy error.
+
+Windows exceptions in `ProxyOverride` apply only to routes selected by Windows.
+Separate entries with semicolons. Supported forms include exact names, `*.example.org`,
+`10.*`, an optional port, and `<local>` for names without dots. `NO_PROXY` applies to both
+sources. Exceptions never relax the checks on the destination address.
+
+MailCraft does not discover proxies with WPAD, evaluate PAC scripts or select
+connection-specific VPN profiles. If an explicit automatic configuration URL is present,
+a request relying on Windows settings fails. Set `ALL_PROXY` to a trusted HTTP proxy
+to choose a route explicitly.
 
 The proxy sees the destination and port. TLS still checks the original server name.
 A plain HTTP picture remains visible in transit, as does the greeting before STARTTLS.

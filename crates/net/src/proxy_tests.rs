@@ -164,3 +164,80 @@ fn truncated_oversized_or_unsuccessful_replies_cannot_start_a_tunnel() {
     drop(listener);
     assert!(proxy.named("mail.example", 993, Duration::from_secs(2)).is_err());
 }
+
+fn windows_settings(server: &str, bypass: &str) -> Settings {
+    Settings::read(|_| None).with_system(|| windows::Manual::parse(server, bypass.into()).map(Some))
+}
+
+#[test]
+fn the_windows_proxy_is_used_for_web_and_mail_without_environment_variables() {
+    let settings = windows_settings(" 127.0.0.1:7890 ", "");
+    for port in [80, 443, 993, 465, 587] {
+        let proxy = settings.route("mail.example", port, port == 80).unwrap().unwrap();
+        assert_eq!((proxy.host.as_str(), proxy.port), ("127.0.0.1", 7890));
+    }
+    let off = Settings::read(|_| None).with_system(|| Ok(None));
+    assert!(off.route("mail.example", 443, false).unwrap().is_none());
+}
+
+#[test]
+fn windows_protocol_entries_select_separate_proxies_and_mail_uses_https() {
+    let settings = windows_settings("http=web.example:8080; HTTPS = [::1]:7890;ftp=other.example;socks=localhost:1080;", "");
+    let proxy = settings.route("pictures.example", 80, true).unwrap().unwrap();
+    assert_eq!((proxy.host.as_str(), proxy.port), ("web.example", 8080));
+    for port in [443, 143, 587] {
+        let proxy = settings.route("mail.example", port, false).unwrap().unwrap();
+        assert_eq!((proxy.host.as_str(), proxy.port), ("::1", 7890));
+    }
+    let only_https = windows_settings("https=proxy.example:7890", "");
+    assert!(only_https.route("pictures.example", 80, true).unwrap().is_none());
+}
+
+#[test]
+fn windows_bypass_patterns_are_not_domain_suffixes_and_do_not_need_dns() {
+    let settings = windows_settings("localhost:7890", " <local>;exact.example;*.Corp.example;10.*;mail*:993;[2001:db8::1]:443;api-*.dev.*.org;");
+    let direct = |host, port| settings.route(host, port, false).unwrap().is_none();
+    for host in ["localhost", "127.0.0.1", "::1", "intranet", "EXACT.example.", "sub.corp.example", "10.0.1.5", "2001:db8::1", "api-x.dev.a.org"] {
+        assert!(direct(host, 443), "{host}");
+    }
+    for host in ["sub.exact.example", "corp.example", "notcorp.example", "api-x.dev.a.org.example", "192.168.1.1", "2001:db8::2"] {
+        assert!(!direct(host, 443), "{host}");
+    }
+    assert!(direct("mail.example", 993));
+    assert!(!direct("mail.example", 443));
+    assert!(!direct("2001:db8::1", 993));
+}
+
+#[test]
+fn an_explicit_route_has_priority_over_windows_and_its_exceptions() {
+    let settings = Settings::read(|key| match key {
+        "HTTPS_PROXY" => Some("env.example:8080".into()),
+        "NO_PROXY" => Some("direct.example".into()),
+        _ => None,
+    })
+    .with_system(|| windows::Manual::parse("system.example:8081", "mail.example".into()).map(Some));
+    assert_eq!(settings.route("mail.example", 443, false).unwrap().unwrap().host, "env.example");
+    assert!(settings.route("mail.example", 80, true).unwrap().is_none());
+    assert_eq!(settings.route("pictures.example", 80, true).unwrap().unwrap().host, "system.example");
+    assert!(settings.route("direct.example", 443, false).unwrap().is_none());
+    assert!(settings.route("direct.example", 80, true).unwrap().is_none());
+    let all = Settings::read(|key| (key == "ALL_PROXY").then(|| "env.example".into())).with_system(|| panic!("both routes already set"));
+    assert_eq!(all.route("mail.example", 993, false).unwrap().unwrap().host, "env.example");
+}
+
+#[test]
+fn unreadable_or_invalid_windows_settings_never_default_to_a_direct_connection() {
+    for value in
+        ["", "user:secret@localhost:7890", "http=proxy:0", "https=one;https=two", "socks=localhost:1080", "http=one;socks=two", "https=bad\r\nentry"]
+    {
+        let settings = windows_settings(value, "*");
+        assert!(matches!(settings.route("mail.example", 993, false), Err(NetError::Config(_))));
+    }
+    let settings = Settings::read(|key| (key == "HTTP_PROXY").then(|| "env.example".into())).with_system(|| Err(()));
+    assert!(settings.route("example.org", 443, false).is_err());
+    assert_eq!(settings.route("example.org", 80, true).unwrap().unwrap().host, "env.example");
+    assert!(settings.route("localhost", 443, false).unwrap().is_none());
+    let bad_env = Settings::read(|key| (key == "HTTPS_PROXY").then(|| "socks5://proxy.example".into()))
+        .with_system(|| windows::Manual::parse("localhost:7890", String::new()).map(Some));
+    assert!(bad_env.route("mail.example", 993, false).is_err());
+}

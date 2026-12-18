@@ -13,6 +13,10 @@ use mailcraft_i18n::said;
 
 use crate::{NetError, transport};
 
+#[cfg(any(windows, test))]
+#[path = "proxy_windows.rs"]
+mod windows;
+
 #[derive(Clone)]
 pub(crate) struct Proxy {
     host: String,
@@ -25,6 +29,8 @@ struct Settings {
     http: Result<Option<Proxy>, ()>,
     https: Result<Option<Proxy>, ()>,
     except: String,
+    #[cfg(any(windows, test))]
+    system: Result<Option<windows::Manual>, ()>,
 }
 
 impl Settings {
@@ -32,7 +38,21 @@ impl Settings {
         let value = |key: &str| get(key).or_else(|| get(&key.to_ascii_uppercase())).filter(|s| !s.trim().is_empty());
         let all = value("all_proxy");
         let read = |key| value(key).as_ref().or(all.as_ref()).map(|s| Proxy::parse(s.trim())).transpose();
-        Self { http: read("http_proxy"), https: read("https_proxy"), except: value("no_proxy").unwrap_or_default() }
+        Self {
+            http: read("http_proxy"),
+            https: read("https_proxy"),
+            except: value("no_proxy").unwrap_or_default(),
+            #[cfg(any(windows, test))]
+            system: Ok(None),
+        }
+    }
+
+    #[cfg(any(windows, test))]
+    fn with_system(mut self, read: impl FnOnce() -> Result<Option<windows::Manual>, ()>) -> Self {
+        if matches!(self.http, Ok(None)) || matches!(self.https, Ok(None)) {
+            self.system = read();
+        }
+        self
     }
 
     fn route(&self, host: &str, port: u16, plain_http: bool) -> Result<Option<Proxy>, NetError> {
@@ -40,7 +60,14 @@ impl Settings {
             return Ok(None);
         }
         let chosen = if plain_http { &self.http } else { &self.https };
-        chosen.clone().map_err(|_| NetError::Config(said!("Check the proxy settings. Use an HTTP proxy without a user name or password.")))
+        let invalid = |_: &()| NetError::Config(said!("Check the proxy settings. Use an HTTP proxy without a user name or password."));
+        #[cfg(any(windows, test))]
+        if matches!(chosen, Ok(None))
+            && let Some(system) = self.system.as_ref().map_err(invalid)?
+        {
+            return Ok(system.route(host, port, plain_http));
+        }
+        chosen.as_ref().cloned().map_err(invalid)
     }
 }
 
@@ -53,10 +80,13 @@ pub(crate) fn route(host: &str, port: u16, plain_http: bool) -> Result<Option<Pr
     static SETTINGS: OnceLock<Settings> = OnceLock::new();
     SETTINGS
         .get_or_init(|| {
-            Settings::read(|key| {
+            let settings = Settings::read(|key| {
                 // A value that isn't text is invalid, not permission to connect directly.
                 std::env::var_os(key).map(|s| s.into_string().unwrap_or_else(|_| "?".into()))
-            })
+            });
+            #[cfg(windows)]
+            let settings = settings.with_system(windows::read);
+            settings
         })
         .route(host, port, plain_http)
 }
